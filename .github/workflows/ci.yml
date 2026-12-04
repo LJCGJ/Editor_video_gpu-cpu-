@@ -1,0 +1,96 @@
+# Testes automáticos a cada envio de código.
+#
+# As máquinas do GitHub não têm GPU: aqui o SmartRender roda no "pior caso", só com a CPU.
+# Isso garante que o app funciona em qualquer computador, mesmo sem placa de vídeo.
+# Os caminhos de GPU (Intel Quick Sync, NVIDIA NVENC, AMD AMF) precisam ser testados em máquinas
+# reais: veja a tabela "Onde já foi testado" no README.
+
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  electron:
+    name: Electron (${{ matrix.os }}, sem GPU)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    defaults:
+      run:
+        working-directory: versao-electron
+    env:
+      # Os testes usam só o backend em Node: não precisam baixar o Electron.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Instalar FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: Versão do FFmpeg e codificadores
+        shell: bash
+        run: |
+          ffmpeg -hide_banner -version | head -n 1
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "libx264|libx265|libsvtav1" || true
+          ffmpeg -hide_banner -filters 2>/dev/null | grep -E "libvmaf" || echo "sem libvmaf (a compressão usa SSIM)"
+      - run: npm ci
+      - name: Testes
+        run: npm test
+
+  rust:
+    name: Rust + Tauri (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Dependências do Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Testes (cargo test)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Revisão (cargo clippy)
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+        continue-on-error: true
+
+  instalador:
+    name: Instalador do Windows
+    needs: electron
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: versao-electron
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar Inno Setup
+        run: choco install innosetup -y --no-progress
+      - run: npm ci
+      - name: Gerar o instalador
+        run: npm run installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartRender-instalador
+          path: versao-electron/dist/SmartRender-Setup-*.exe
+          if-no-files-found: error

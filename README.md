@@ -1,11 +1,16 @@
 # SmartRender
 
+[![Testes](https://github.com/LJCGJ/Editor_video_gpu-cpu-/actions/workflows/ci.yml/badge.svg)](https://github.com/LJCGJ/Editor_video_gpu-cpu-/actions/workflows/ci.yml)
+
 Conversor de vídeo que **mede** GPU e CPU no seu próprio vídeo e escolhe a melhor forma de processar:
-só GPU, só CPU, ou as duas ao mesmo tempo, e explica o porquê.
+só GPU, só CPU, ou as duas ao mesmo tempo, e explica o porquê. Nada é fixo para uma placa de vídeo:
+em cada computador ele detecta o que existe (NVIDIA, AMD, Intel ou só a CPU) e mede tudo na hora.
 
 - 🎬 **Converter um vídeo**: testa cada opção num trecho de 5 s e recomenda a melhor para o seu objetivo.
 - 🔗 **Juntar vídeos**: emenda vários vídeos em um só. Se tiverem o mesmo formato, é instantâneo e sem perda;
   se não, padroniza resolução e taxa de quadros e escolhe GPU ou CPU para recodificar.
+- 🗜️ **Comprimir**: encontra o **menor arquivo que mantém uma qualidade mínima garantida** (medida com VMAF),
+  testando AV1 e H.265 na CPU e na GPU. Também aceita um tamanho alvo (ex.: "quero 500 MB") e reduzir a resolução.
 - 📁 **Onde processar e salvar**: escolha em qual disco ficam os arquivos temporários e os vídeos prontos.
   Se o C: estiver cheio, o app sugere outro disco com um clique e confere o espaço antes de começar.
 - 💾 **Funciona sem usar o C:**: instale em outro disco e ligue o **modo portátil** para que preferências,
@@ -14,7 +19,7 @@ só GPU, só CPU, ou as duas ao mesmo tempo, e explica o porquê.
 
 ## ⬇️ Download
 
-Baixe o instalador **`SmartRender-Setup-0.4.0.exe`** na página de
+Baixe o instalador **`SmartRender-Setup-0.5.0.exe`** na página de
 [**Releases**](https://github.com/LJCGJ/Editor_video_gpu-cpu-/releases/latest).
 
 - Instala só para o seu usuário, sem pedir senha de administrador.
@@ -31,7 +36,8 @@ Baixe o instalador **`SmartRender-Setup-0.4.0.exe`** na página de
 | Windows 11 em ARM (Snapdragon) | ⚠️ Não testado | Roda por emulação x64; sem aceleração Quick Sync/NVENC/AMF |
 | Windows 8.1 / 8 / 7 | ❌ Não | O Electron (versão do instalador) e o Tauri exigem Windows 10 ou mais novo. O instalador recusa a instalação nessas versões. |
 | Windows 32 bits | ❌ Não | |
-| macOS / Linux | ❌ Não, por enquanto | O código usa recursos do Windows (D3D11) para testar a decodificação pela GPU |
+| Linux | ⚠️ Só com CPU | O núcleo (análise, conversão, junção, compressão) passa nos testes automáticos no Ubuntu, sem aceleração por GPU. Ainda não há instalador para Linux. |
+| macOS | ❌ Não, por enquanto | |
 
 ### Placas de vídeo (aceleração por GPU)
 
@@ -45,12 +51,43 @@ O app detecta sozinho o que funciona no seu computador. Sem GPU compatível, tud
 
 Requisitos mínimos sugeridos: processador de 4 núcleos, 8 GB de RAM e drivers de vídeo atualizados.
 
+## 🧪 Onde já foi testado
+
+Sendo honesto sobre o que foi verificado de verdade e o que só está implementado:
+
+| Hardware | Sistema | Situação | Como foi testado |
+|---|---|---|---|
+| **Intel Iris Xe** (Core i7 de 11ª geração), Quick Sync | Windows 11 | ✅ Testado | Uso real e testes automáticos: H.264/H.265 na GPU, AV1 e x264/x265 na CPU, modo híbrido, junção, compressão |
+| **Sem GPU** (só CPU) | Windows (máquina do GitHub) | ✅ Testado | [GitHub Actions](https://github.com/LJCGJ/Editor_video_gpu-cpu-/actions/workflows/ci.yml), a cada envio de código |
+| **Sem GPU** (só CPU) | Ubuntu Linux (máquina do GitHub) | ✅ Testado | GitHub Actions, a cada envio de código |
+| Outras gerações Intel e Intel Arc, Quick Sync | Windows | ⚠️ Implementado, não testado | Mesmo código do Iris Xe; deve funcionar |
+| **NVIDIA** GeForce/RTX, NVENC | Windows | ⚠️ Implementado, não testado | O app detecta e mede, mas ainda não rodou numa placa NVIDIA |
+| **AMD** Radeon, AMF | Windows | ⚠️ Implementado, não testado | Idem |
+| GPU no Linux (VAAPI, NVENC) | Linux | ❌ Ainda não | No Linux o app usa só a CPU; aceleração por GPU no Linux está nos planos |
+
+### 🙋 Quer ajudar a testar no seu computador?
+
+Principalmente se você tem placa **NVIDIA** ou **AMD**:
+
+1. Instale o SmartRender, abra um vídeo seu e clique em **Analisar** na aba "Converter um vídeo".
+2. Tire um print da seção **"Seu computador"** e do **resultado da análise**.
+3. Abra uma [issue](https://github.com/LJCGJ/Editor_video_gpu-cpu-/issues) com o print, o modelo da placa e se a
+   conversão funcionou.
+
+Quem programa também pode rodar os testes automáticos (precisa de Node.js e FFmpeg):
+
+```bash
+cd versao-electron
+npm install
+npm test
+```
+
 ## As duas versões deste repositório
 
 | Pasta | Tecnologia | Situação |
 |---|---|---|
 | [`versao-electron/`](versao-electron/) | JavaScript + Node.js + Electron | ✅ Testada de ponta a ponta. **É a que gera o instalador.** |
-| Raiz (`src-tauri/` + `ui/`) | **Rust** + Tauri | Mesma lógica, para estudo. Ainda não compilada (veja o aviso abaixo). |
+| Raiz (`src-tauri/` + `ui/`) | **Rust** + Tauri | Conversão, para estudo. Compilada e testada pelo GitHub Actions no Windows e no Linux. Ainda sem junção, compressão e escolha de pastas. |
 
 A interface (`ui/`) é a mesma nas duas versões; só muda a ponte com o backend
 (`preload.js` no Electron, `ui/bridge-tauri.js` no Tauri).

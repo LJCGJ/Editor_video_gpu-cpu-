@@ -19,7 +19,8 @@ function configure(next) {
   settings = { ...settings, ...next };
   // FFmpeg, PowerShell e o próprio Node passam a usar a pasta de trabalho como TEMP:
   // assim nada do processamento cai na pasta temporária do Windows (no C:).
-  process.env.TEMP = process.env.TMP = workDir();
+  // (TMPDIR é a variável equivalente no Linux e no macOS.)
+  process.env.TEMP = process.env.TMP = process.env.TMPDIR = workDir();
 }
 
 /** Pasta de trabalho escolhida pelo usuário, ou a temporária padrão. */

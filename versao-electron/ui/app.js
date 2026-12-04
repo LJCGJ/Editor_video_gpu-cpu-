@@ -10,6 +10,8 @@ const state = {
   codec: "h264",
   bench: null,
   plan: null,
+  cplan: null,
+  compressLevel: "max",
   selectedId: null,
   converting: false,
 };
@@ -29,6 +31,15 @@ const TEXTS = {
     bench: "Resultado da análise",
     conv: "Converter",
     button: "Converter agora",
+  },
+  compress: {
+    video: "Vídeo para comprimir",
+    drop: "Arraste o vídeo aqui",
+    analyze: "",
+    hint: "",
+    bench: "Plano de compressão",
+    conv: "Comprimir",
+    button: "Comprimir agora",
   },
   join: {
     video: "Vídeos para juntar",
@@ -52,6 +63,9 @@ function fmtDur(s) {
   if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
   return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`;
 }
+
+/** Porcentagem com uma casa decimal quando é menor que 1% (ex.: 0,2% em vez de 0%). */
+const pctText = (p) => `${dec(p, p < 1 ? 1 : 0)}%`;
 
 function fmtBytes(b) {
   const mb = b / 1048576;
@@ -359,9 +373,10 @@ function setMode(mode) {
   $("bench-title").textContent = t.bench;
   $("conv-title").textContent = t.conv;
   $("convert").textContent = t.button;
-  $("video-body").hidden = mode !== "convert" || !$("video-body").innerHTML;
+  // Converter e Comprimir usam um vídeo só; Juntar usa a lista.
+  $("video-body").hidden = mode === "join" || !$("video-body").innerHTML;
   $("join-body").hidden = mode !== "join" || !state.clips.length;
-  $("drop").classList.toggle("compact", mode === "convert" ? !!state.video : state.clips.length > 0);
+  $("drop").classList.toggle("compact", mode === "join" ? state.clips.length > 0 : !!state.video);
   resetBench();
   refreshGoalCard();
   updateDefaultOutput();
@@ -369,12 +384,92 @@ function setMode(mode) {
 
 /** O passo 3 aparece quando há o que analisar: um vídeo, ou pelo menos dois para juntar. */
 function refreshGoalCard() {
-  $("goal-card").hidden = state.mode === "convert" ? !state.video : state.clips.length < 2;
+  const m = state.mode;
+  $("goal-card").hidden = m === "compress" || (m === "convert" ? !state.video : state.clips.length < 2);
+  $("compress-card").hidden = m !== "compress" || !state.video;
 }
 
+const OUTPUT_SUFFIX = { convert: undefined, join: "juncao", compress: "comprimido" };
+
 async function updateDefaultOutput() {
-  const first = state.mode === "convert" ? state.video : state.clips[0];
-  if (first) $("out-path").value = await api.defaultOutputPath(first.path, state.mode === "join" ? "juncao" : undefined);
+  const first = state.mode === "join" ? state.clips[0] : state.video;
+  if (first) $("out-path").value = await api.defaultOutputPath(first.path, OUTPUT_SUFFIX[state.mode]);
+}
+
+// ---------- 3b. compressão ----------
+function selectLevel(level) {
+  state.compressLevel = level;
+  document.querySelectorAll(".goal.level").forEach((b) => {
+    const on = b.dataset.level === level;
+    b.classList.toggle("selected", on);
+    b.setAttribute("aria-checked", on);
+  });
+  $("target-field").hidden = level !== "target";
+  resetBench();
+}
+
+/** Só oferece resoluções menores que a do vídeo (nunca aumentar). */
+function updateHeightOptions() {
+  const h = state.video?.height || 0;
+  for (const opt of $("max-height").options) {
+    if (opt.value) opt.hidden = opt.disabled = Number(opt.value) >= h;
+  }
+  if ($("max-height").selectedOptions[0]?.disabled) $("max-height").value = "";
+}
+
+async function analyzeCompress() {
+  if (!state.video || state.converting) return;
+  const opts = {
+    level: state.compressLevel,
+    targetMB: Number($("target-mb").value),
+    maxHeight: Number($("max-height").value) || null,
+  };
+  startAnalysisUi("Preparando o teste de compressão…");
+  $("analyze-compress").disabled = true;
+  try {
+    state.cplan = await api.planCompress({ video: state.video, opts });
+    state.selectedId = state.cplan.options.find((o) => o.recommended)?.id ?? state.cplan.options[0].id;
+    renderCompressPlan();
+    $("conv-card").hidden = false;
+    updateConvertHint();
+  } catch (e) {
+    $("bench-body").innerHTML = `<ul class="warnings"><li>${esc(e)}</li></ul>`;
+  } finally {
+    $("bench-progress").hidden = true;
+    $("analyze-compress").disabled = false;
+    $("analyze").disabled = false;
+  }
+}
+
+function renderCompressPlan() {
+  const p = state.cplan;
+  const cards = p.options.map((o) => {
+    const pct = Math.floor((1 - o.estBytes / p.originalBytes) * 100);
+    return `
+      <div class="opt ${o.recommended ? "recommended" : ""} ${o.id === state.selectedId ? "selected" : ""}" data-id="${esc(o.id)}">
+        <div class="opt-head">
+          <input type="radio" name="opt" ${o.id === state.selectedId ? "checked" : ""} aria-label="${esc(o.title)}">
+          <span class="opt-title">${esc(o.title)}</span>
+          <span class="tag ${o.kind}">${o.kind === "gpu" ? "GPU" : "CPU"}</span>
+          ${o.recommended ? `<span class="tag rec">Recomendado</span>` : ""}
+          ${o.belowFloor ? `<span class="tag">Abaixo do mínimo</span>` : ""}
+          <div class="opt-detail">Ajuste encontrado: ${esc(o.detail)}</div>
+        </div>
+        <div class="metrics">
+          <div class="metric"><div class="label">Tamanho estimado</div><div class="value">${fmtBytes(o.estBytes)}</div><div class="sub">${pct >= 0 ? `${pct}% menor` : `${-pct}% maior`}</div></div>
+          <div class="metric"><div class="label">Qualidade</div><div class="value">${esc(o.qualityLabel)}</div><div class="sub">${esc(o.scoreText)}</div></div>
+          <div class="metric"><div class="label">Tempo estimado</div><div class="value">${fmtDur(o.estSeconds)}</div><div class="sub">${dec(o.speedX, 1)}× a velocidade do vídeo</div></div>
+          <div class="metric"><div class="label">Formato</div><div class="value">${o.codec === "av1" ? "AV1" : "H.265"}</div><div class="sub">${p.height ? `${p.height}p` : "resolução original"}${p.audioKbps ? ` · áudio ${p.audioKbps} kb/s` : ""}</div></div>
+        </div>
+        <ul class="reasons">${o.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+      </div>`;
+  });
+  const notes = p.notes.length ? `<div class="notes">${p.notes.map((n) => `<p>ℹ ${esc(n)}</p>`).join("")}</div>` : "";
+  $("bench-body").innerHTML = `
+    <div class="summary">${esc(p.summary)}</div>
+    <div class="options">${cards.join("")}</div>
+    ${notes}
+    <p class="muted small">Nível "${esc(p.levelLabel)}" (${esc(p.floorText)}). Teste feito com ${dec(p.sampleSeconds, 0)} s do meio do vídeo; o tamanho final pode variar um pouco conforme o resto do vídeo. Você pode escolher outra opção clicando nela.</p>`;
 }
 
 // ---------- 2. vídeo ----------
@@ -475,10 +570,11 @@ async function loadVideo(path) {
   $("conv-card").hidden = true;
   try {
     state.video = await api.analyzeVideo(path);
-    $("out-path").value = await api.defaultOutputPath(path);
+    updateHeightOptions();
     renderVideo();
     $("drop").classList.add("compact");
-    $("goal-card").hidden = false;
+    refreshGoalCard();
+    updateDefaultOutput();
   } catch (e) {
     state.video = null;
     body.innerHTML = `<ul class="warnings video-info"><li>${esc(e)}</li></ul>`;
@@ -513,7 +609,7 @@ function renderVideo() {
 // ---------- 3. objetivo ----------
 function selectGoal(goal) {
   state.goal = goal;
-  document.querySelectorAll(".goal").forEach((b) => {
+  document.querySelectorAll(".goal[data-goal]").forEach((b) => {
     const on = b.dataset.goal === goal;
     b.classList.toggle("selected", on);
     b.setAttribute("aria-checked", on);
@@ -524,6 +620,7 @@ function selectGoal(goal) {
 function resetBench() {
   state.bench = null;
   state.plan = null;
+  state.cplan = null;
   state.selectedId = null;
   $("bench-card").hidden = true;
   $("conv-card").hidden = true;
@@ -651,7 +748,8 @@ function selectOption(id) {
 }
 
 function selectedOption() {
-  return state.bench?.options.find((o) => o.id === state.selectedId);
+  const list = state.mode === "compress" ? state.cplan?.options : state.bench?.options;
+  return list?.find((o) => o.id === state.selectedId);
 }
 
 function updateConvertHint() {
@@ -680,6 +778,7 @@ async function convert() {
   $("conv-eta").textContent = "";
   try {
     if (join) await api.startJoin({ clips: state.clips, plan: state.plan, goal: state.goal, outPath });
+    else if (state.mode === "compress") await api.startCompress({ video: state.video, plan: state.cplan, option, outPath });
     else await api.startConversion({ video: state.video, option, goal: state.goal, outPath });
   } catch (e) {
     setConverting(false);
@@ -692,6 +791,7 @@ function setConverting(on) {
   $("conv-progress").hidden = !on;
   $("convert").disabled = on;
   $("analyze").disabled = on;
+  $("analyze-compress").disabled = on;
   $("choose-out").disabled = on;
   $("out-path").disabled = on;
   document.querySelectorAll(".mode").forEach((b) => (b.disabled = on));
@@ -721,12 +821,12 @@ function onDone(d) {
   const precision = close ? "a estimativa acertou" : diff > 0 ? `${dec(diff * 100, 0)}% mais lento que o estimado` : `${dec(-diff * 100, 0)}% mais rápido que o estimado`;
   $("conv-result").innerHTML = `
     <div class="result">
-      <h3>✓ ${join ? `${state.clips.length} vídeos juntados` : "Vídeo convertido"}</h3>
+      <h3>✓ ${join ? `${state.clips.length} vídeos juntados` : state.mode === "compress" ? `Vídeo comprimido: ${Math.floor((1 - d.bytes / original) * 100)}% menor` : "Vídeo convertido"}</h3>
       <div class="result-facts">
         <div><span>Tempo</span><strong>${fmtDur(d.seconds)}</strong></div>
         <div><span>Estimado</span><strong>${fmtDur(d.estSeconds)}</strong></div>
         <div><span>Tamanho final</span><strong>${fmtBytes(d.bytes)}</strong></div>
-        <div><span>${join ? "Comparado aos originais" : "Comparado ao original"}</span><strong>${original ? dec((d.bytes / original) * 100, 0) + "%" : "—"}</strong></div>
+        <div><span>${join ? "Comparado aos originais" : "Comparado ao original"}</span><strong>${original ? pctText((d.bytes / original) * 100) : "—"}</strong></div>
       </div>
       <div class="muted">${esc(d.outPath)} · ${precision}</div>
       <div><button class="ghost" id="reveal">Mostrar na pasta</button></div>
@@ -745,7 +845,11 @@ function onError(msg) {
 function wire() {
   $("drop").addEventListener("click", pickFile);
   $("drop").addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && pickFile());
-  document.querySelectorAll(".goal").forEach((b) => b.addEventListener("click", () => selectGoal(b.dataset.goal)));
+  document.querySelectorAll(".goal[data-goal]").forEach((b) => b.addEventListener("click", () => selectGoal(b.dataset.goal)));
+  document.querySelectorAll(".goal.level").forEach((b) => b.addEventListener("click", () => selectLevel(b.dataset.level)));
+  $("target-mb").addEventListener("input", resetBench);
+  $("max-height").addEventListener("change", resetBench);
+  $("analyze-compress").addEventListener("click", analyzeCompress);
   $("codec").addEventListener("change", (e) => {
     state.codec = e.target.value;
     resetBench();
@@ -754,11 +858,13 @@ function wire() {
   $("folders-body").addEventListener("click", onFoldersClick);
   $("bench-body").addEventListener("click", (e) => {
     const card = e.target.closest(".opt[data-id]");
-    if (card && state.mode === "convert") selectOption(card.dataset.id);
+    if (card && state.mode !== "join") selectOption(card.dataset.id);
   });
   document.querySelectorAll(".mode").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
-  // A versão Tauri (Rust) ainda não tem a junção: só mostra as abas se o backend oferecer.
-  $("modes").hidden = !api.planJoin;
+  // A versão Tauri (Rust) ainda não tem junção nem compressão: só mostra as abas que o backend oferece.
+  document.querySelector('.mode[data-mode="join"]').hidden = !api.planJoin;
+  document.querySelector('.mode[data-mode="compress"]').hidden = !api.planCompress;
+  $("modes").hidden = !api.planJoin && !api.planCompress;
   $("join-body").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-action]");
     if (!btn || state.converting || state.loadingClips) return;

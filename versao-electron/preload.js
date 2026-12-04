@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("api", {
   openMemorySettings: () => call("open-memory-settings"),
   planJoin: (req) => call("plan-join", req),
   startJoin: (req) => call("start-join", req),
+  planCompress: (req) => call("plan-compress", req),
+  startCompress: (req) => call("start-compress", req),
   runBenchmark: (req) => call("run-benchmark", req),
   startConversion: (req) => call("start-conversion", req),
   cancelConversion: () => call("cancel-conversion"),

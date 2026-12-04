@@ -8,6 +8,7 @@ const hardware = require("./src/hardware");
 const probe = require("./src/probe");
 const benchmark = require("./src/benchmark");
 const join = require("./src/join");
+const compress = require("./src/compress");
 const { Converter, defaultOutputPath } = require("./src/convert");
 const settings = require("./src/settings");
 const paths = require("./src/paths");
@@ -42,7 +43,11 @@ handle("default-output-path", (file, suffix) => defaultOutputPath(file, suffix))
 handle("plan-join", async ({ clips, codec, goal }) => {
   return join.plan(await ensureHardware(), clips, codec, goal, (p) => send("benchmark-progress", p));
 });
-handle("start-join", ({ clips, plan, goal, outPath }) => converter.startJoin(clips, plan, goal, outPath));
+handle("plan-compress", async ({ video, opts }) =>
+  compress.plan(await ensureHardware(), video, opts, (p) => send("benchmark-progress", p))
+);
+handle("start-compress", ({ video, plan, option, outPath }) => converter.startCompress(video, plan, option, outPath));
+handle("start-join",({ clips, plan, goal, outPath }) => converter.startJoin(clips, plan, goal, outPath));
 handle("open-videos", async (extensions) => {
   const r = await dialog.showOpenDialog(win, {
     properties: ["openFile", "multiSelections"],

@@ -12,6 +12,7 @@ const { spawn } = require("node:child_process");
 const ffmpeg = require("./ffmpeg");
 const encoders = require("./encoders");
 const join = require("./join");
+const compress = require("./compress");
 const paths = require("./paths");
 
 const CANCELLED = "Conversão cancelada.";
@@ -34,6 +35,11 @@ class Converter {
         ? this.hybrid(video, option, goal, out, started)
         : this.single(video, option, goal, out, started)
     );
+  }
+
+  /** Comprime um vídeo com a opção escolhida no plano de compress.plan(). */
+  startCompress(video, plan, option, outPath) {
+    this.launch([video.path], outPath, option, 0, (started, out) => this.compress(video, plan, option, out, started));
   }
 
   /** Junta vários vídeos seguindo o plano de join.plan(). */
@@ -190,6 +196,26 @@ class Converter {
         "-map", "0:v:0", "-map", "0:a:0?",
         ...encoders.videoArgs(e, goal, true),
         ...encoders.audioArgs(video.audioCodec),
+        "-movflags", "+faststart", "-f", "mp4", out,
+      ],
+      (secs, fps) => t.update(0, secs, fps)
+    );
+  }
+
+  async compress(video, plan, option, out, started) {
+    const t = this.tracker(started, video.duration, 1);
+    t.send(0, 0, "Iniciando a compressão");
+    // Os argumentos são montados aqui a partir do codificador e do valor escolhidos,
+    // nunca recebidos prontos da interface.
+    const height = plan.height && video.height > plan.height ? plan.height : null;
+    await this.runJob(
+      [
+        ...BASE_ARGS,
+        ...encoders.decodeArgs(video.hwDecode),
+        "-i", video.path,
+        "-map", "0:v:0", "-map", "0:a:0?",
+        ...compress.videoArgs({ encoder: option.encoder, q: option.q, kbps: option.kbps }, height),
+        ...(plan.audioKbps ? ["-c:a", "aac", "-b:a", `${plan.audioKbps}k`, "-ac", "2"] : []),
         "-movflags", "+faststart", "-f", "mp4", out,
       ],
       (secs, fps) => t.update(0, secs, fps)

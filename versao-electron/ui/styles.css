@@ -215,6 +215,11 @@ select, input[type=text] {
   padding: 8px 10px; min-width: 300px;
 }
 input[type=text] { width: 100%; min-width: 0; }
+input[type=number] {
+  font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 9px;
+  padding: 8px 10px; width: 160px;
+}
+.modes { grid-template-columns: repeat(3, 1fr); }
 
 button { font: inherit; cursor: pointer; }
 button.primary {

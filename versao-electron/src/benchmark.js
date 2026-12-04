@@ -135,13 +135,14 @@ async function keyframeNear(video, t, len) {
  * pesa muito; separar esse custo fixo da velocidade "em regime" é o que deixa a estimativa
  * do vídeo inteiro correta.
  */
-function encodeSample(video, sample, e, goal, out) {
+function encodeSample(video, sample, e, goal, out, customVideoArgs = null) {
   const a = [
     "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "0.1",
     ...encoders.decodeArgs(video.hwDecode),
     "-ss", sample.start.toFixed(3), "-t", sample.len.toFixed(3), "-i", video.path,
     "-map", "0:v:0", "-an",
-    ...encoders.videoArgs(e, goal, true),
+    // A compressão (compress.js) passa os próprios parâmetros de qualidade e de redução de resolução.
+    ...(customVideoArgs || encoders.videoArgs(e, goal, true)),
     out,
   ];
   return new Promise((resolve, reject) => {
@@ -189,13 +190,18 @@ function steadyFps(run, from = firstFrameTime(run), to = run.secs) {
 /** Custo fixo (abrir arquivo, iniciar o codificador, finalizar) que não depende da duração. */
 const fixedCost = (run, fps) => Math.max(0, run.secs - run.frames / fps);
 
-/** SSIM entre o trecho codificado e o original (1,0 = idêntico). */
-async function measureSsim(encoded, video, sample) {
+/**
+ * SSIM entre o trecho codificado e o original (1,0 = idêntico). Se o vídeo foi reduzido
+ * (`refHeight`), o original é reduzido do mesmo jeito antes de comparar: assim a nota mede a
+ * perda da compressão, e a redução de resolução fica como escolha consciente do usuário.
+ */
+async function measureSsim(encoded, video, sample, refHeight = null) {
+  const scale = refHeight ? `scale=-2:${refHeight}:flags=bicubic,` : "";
   const a = [
     "-hide_banner", "-nostats",
     "-i", encoded,
     "-ss", sample.start.toFixed(3), "-t", sample.len.toFixed(3), "-i", video.path,
-    "-lavfi", "[0:v]format=yuv420p,setpts=PTS-STARTPTS[a];[1:v]format=yuv420p,setpts=PTS-STARTPTS[b];[a][b]ssim",
+    "-lavfi", `[0:v]format=yuv420p,setpts=PTS-STARTPTS[a];[1:v]${scale}format=yuv420p,setpts=PTS-STARTPTS[b];[a][b]ssim`,
     "-f", "null", "-",
   ];
   const r = await ffmpeg.run("ffmpeg", a);
@@ -266,4 +272,4 @@ function hybridOption(g, c, fg, fc, overhead, video, sample, audioBytes) {
   };
 }
 
-module.exports = { run };
+module.exports = { run, keyframeNear, encodeSample, steadyFps, fixedCost, measureSsim };

@@ -20,7 +20,7 @@ Requisito extra: [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 npm run installer
 ```
 
-O instalador sai em `dist/SmartRender-Setup-0.4.0.exe`. Ele instala só para o usuário atual (sem pedir senha de
+O instalador sai em `dist/SmartRender-Setup-0.5.0.exe`. Ele instala só para o usuário atual (sem pedir senha de
 administrador), cria atalhos e desinstalador, e avisa no final se o FFmpeg não estiver instalado.
 O FFmpeg não vai embutido: ocuparia mais de 400 MB e exigiria cumprir a licença GPL ao distribuir.
 
@@ -61,6 +61,38 @@ O app mostra o espaço livre de cada disco e, se o disco da pasta de trabalho es
 com bem mais folga, oferece **"Usar D:\SmartRender para tudo"**. Antes de converter ou juntar, confere se há
 espaço suficiente. Pastas temporárias que tenham ficado presas (arquivo travado pelo antivírus, por exemplo)
 são apagadas na próxima abertura do app.
+
+## Comprimir (`src/compress.js`)
+
+Na aba **🗜️ Comprimir**, o app procura **o menor arquivo que ainda mantém uma qualidade mínima garantida**:
+
+1. Escolhe os codificadores mais eficientes da máquina: AV1 na CPU (SVT-AV1, ou x265 se não houver) e AV1/H.265 na GPU.
+2. Para cada um, faz uma **busca binária** num trecho de 5 s: comprime cada vez mais até a nota de qualidade
+   chegar no limite do nível escolhido.
+3. Recomenda o menor arquivo, a menos que outro seja 3× mais rápido e no máximo 15% maior.
+
+| Nível | Qualidade mínima | Áudio |
+|---|---|---|
+| Máxima compressão | VMAF 88 ("boa") | AAC 96 kb/s |
+| Equilibrado | VMAF 94 ("muito boa") | AAC 128 kb/s |
+| Tamanho alvo (MB) | a melhor possível no tamanho pedido | AAC 96 kb/s |
+
+A nota é o **VMAF** (métrica da Netflix que imita a percepção humana). O SSIM, usado na conversão, reprova vídeos
+de câmera com grão que estão ótimos; ele só é usado se o FFmpeg não tiver o `libvmaf`, e então com um limite
+relativo ao próprio vídeo. Também dá para **reduzir a resolução** (só para menos que a original).
+
+Nos testes, o tamanho estimado acertou com menos de 3% de diferença, e a qualidade medida no vídeo inteiro ficou
+acima do mínimo prometido.
+
+## Testes automáticos
+
+```bash
+npm test
+```
+
+São 16 testes (`test/`): regras de recomendação, pastas, modo portátil e, com FFmpeg de verdade e vídeos gerados na
+hora, detecção de hardware, benchmark, conversão, cancelamento, junção e compressão. Não dependem de GPU: passam
+numa máquina só com CPU e numa com GPU. O GitHub Actions roda os testes no Windows e no Linux a cada envio.
 
 ## Funcionar sem usar o disco C: (`src/datadir.js`, `src/system.js`)
 

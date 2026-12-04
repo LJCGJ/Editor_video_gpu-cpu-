@@ -22,6 +22,7 @@
     <nav class="modes" id="modes" role="tablist" aria-label="O que você quer fazer">
       <button class="mode selected" data-mode="convert" role="tab" aria-selected="true">🎬 Converter um vídeo</button>
       <button class="mode" data-mode="join" role="tab" aria-selected="false">🔗 Juntar vídeos</button>
+      <button class="mode" data-mode="compress" role="tab" aria-selected="false">🗜️ Comprimir</button>
     </nav>
 
     <!-- 1. Hardware -->
@@ -91,6 +92,44 @@
         <button id="analyze" class="primary">Analisar o meu vídeo</button>
       </div>
       <p class="muted small" id="analyze-hint">A análise codifica um trecho de 5 segundos do seu vídeo com cada opção disponível e mede tempo, qualidade e tamanho de verdade.</p>
+    </section>
+
+    <!-- 3b. Compressão -->
+    <section class="card" id="compress-card" hidden>
+      <div class="card-head">
+        <span class="step">3</span>
+        <h2>Quanto comprimir?</h2>
+      </div>
+      <div class="goals" role="radiogroup">
+        <button class="goal level selected" data-level="max" role="radio" aria-checked="true">
+          <span class="goal-icon">🗜️</span><strong>Máxima compressão</strong><span>O menor arquivo com qualidade ainda boa</span>
+        </button>
+        <button class="goal level" data-level="balanced" role="radio" aria-checked="false">
+          <span class="goal-icon">⚖️</span><strong>Equilibrado</strong><span>Bem menor, com qualidade muito boa</span>
+        </button>
+        <button class="goal level" data-level="target" role="radio" aria-checked="false">
+          <span class="goal-icon">🎯</span><strong>Tamanho alvo</strong><span>Caber num limite (anexo, pendrive…)</span>
+        </button>
+      </div>
+      <div class="row">
+        <label class="field" id="target-field" hidden>
+          <span>Tamanho desejado (MB)</span>
+          <input id="target-mb" type="number" min="1" step="1" value="500">
+        </label>
+        <label class="field">
+          <span>Resolução máxima</span>
+          <select id="max-height">
+            <option value="">Manter a original</option>
+            <option value="2160">4K (2160p)</option>
+            <option value="1440">1440p</option>
+            <option value="1080">Full HD (1080p)</option>
+            <option value="720">HD (720p)</option>
+            <option value="480">480p</option>
+          </select>
+        </label>
+        <button id="analyze-compress" class="primary">Encontrar a melhor compressão</button>
+      </div>
+      <p class="muted small">O app testa AV1 e H.265 (na CPU e na GPU) num trecho de 5 segundos do seu vídeo, comprimindo cada vez mais até o limite de qualidade, e recomenda o menor arquivo. A análise leva de 1 a 4 minutos.</p>
     </section>
 
     <!-- 4. Resultado -->
