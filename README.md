@@ -96,10 +96,11 @@ A interface (`ui/`) é a mesma nas duas versões; só muda a ponte com o backend
 
 # Versão Rust + Tauri
 
-> ⚠️ Este código **não foi compilado na máquina onde foi escrito**: o antivírus corporativo (Panda) bloqueia
-> os executáveis que o `cargo` gera durante a compilação. A lógica é a mesma da versão Electron, que foi testada
-> de ponta a ponta. Se aparecer algum erro de compilação, é uma ótima primeira lição: leia a mensagem do
-> `rustc` com calma, porque ela costuma dizer exatamente o que corrigir.
+> ✅ Este código **compila e passa nos testes** (`cargo test` e `cargo clippy`) no Windows e no Linux, pelo
+> [GitHub Actions](https://github.com/LJCGJ/Editor_video_gpu-cpu-/actions/workflows/ci.yml), a cada envio de código.
+> Na máquina onde foi escrito ele não compila porque o antivírus corporativo bloqueia os executáveis que o
+> `cargo` gera durante a compilação. Se aparecer algum erro de compilação no seu computador, é uma ótima lição:
+> leia a mensagem do `rustc` com calma, porque ela costuma dizer exatamente o que corrigir.
 
 ---
 
