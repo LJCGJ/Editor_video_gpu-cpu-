@@ -130,6 +130,24 @@ test("compressão: encontra um arquivo menor e comprime de verdade", async () =>
   console.log(`  ${rec.title}: ${(v.sizeBytes / 1e6).toFixed(1)} MB -> ${(done.bytes / 1e6).toFixed(1)} MB (${rec.scoreText})`);
 });
 
+test("compressão Reunião / tela: testa vários trechos e exige qualidade nos piores momentos", async () => {
+  const v = await probe.analyze(fixtures.clip("longo"));
+  const p = await compress.plan(hw, v, { level: "screen" });
+  assert.equal(p.level, "screen");
+  assert.match(p.sampleText, /4 trechos/, "vídeo longo deve ser testado em vários trechos");
+  assert.ok(p.sampleSeconds > 10 && p.sampleSeconds < 14, `trechos somam ~12 s: ${p.sampleSeconds}`);
+  const rec = p.options.find((o) => o.recommended);
+  assert.ok(rec, "precisa recomendar uma opção");
+  for (const o of p.options) assert.ok(Number.isFinite(o.low) && o.low <= o.score + 1e-9, "nota dos piores momentos ≤ média");
+  if (p.metric === "VMAF" && !rec.belowFloor) {
+    assert.ok(rec.score >= compress.LEVELS.screen.vmaf && rec.low >= compress.LEVELS.screen.vmafLow);
+    assert.match(rec.scoreText, /piores momentos/);
+  }
+  // Estimativa para o vídeo inteiro (70 s), não para os 12 s de trechos.
+  assert.ok(rec.estBytes > 0 && rec.estSeconds > 0);
+  fs.readdirSync(work).forEach((d) => assert.ok(!d.includes("compressao"), "pasta temporária da análise deve ser apagada"));
+});
+
 test("compressão com tamanho alvo e redução de resolução", async () => {
   const v = await probe.analyze(fixtures.clip("base"));
   const p = await compress.plan(hw, v, { level: "target", targetMB: 0.5, maxHeight: 240 });

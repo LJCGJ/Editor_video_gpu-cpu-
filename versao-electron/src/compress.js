@@ -27,10 +27,20 @@ const system = require("./system");
 const LEVELS = {
   max: { vmaf: 88, ssimMargin: 0.03, audioKbps: 96, label: "Máxima compressão" },
   balanced: { vmaf: 94, ssimMargin: 0.012, audioKbps: 128, label: "Equilibrado" },
+  // Reunião / gravação de tela: o que importa é o texto pequeno (código, tabelas, slides). A média do
+  // VMAF esconde os momentos ruins (troca de tela, rolagem), então também exige um mínimo nos 5% piores
+  // quadros. Calibrado numa gravação do Teams: abaixo de ~VMAF 86 o texto de uma tabela fica ilegível.
+  screen: { vmaf: 93, vmafLow: 88, ssimMargin: 0.008, audioKbps: 96, label: "Reunião / tela" },
   target: { vmaf: 0, ssimMargin: 1, audioKbps: 96, label: "Tamanho alvo" },
 };
-const SAMPLE_SECONDS = 5;
 const SEARCH_STEPS = 5;
+// Vídeos curtos: um trecho de 5 s do meio. Vídeos longos: vários trechos espalhados, porque um trecho
+// só pode cair numa parte fácil (numa reunião, um slide parado) e prometer uma qualidade que o resto
+// do vídeo não tem.
+const SAMPLE_SECONDS = 5;
+const SPOTS = [0.15, 0.38, 0.62, 0.85];
+const SPOT_SECONDS = 3;
+const MULTI_MIN_DURATION = 60;
 
 const x265Params = () =>
   encoders.isLowMemory() ? "log-level=error:frame-threads=1:pools=4:rc-lookahead=10" : "log-level=error";
@@ -97,18 +107,79 @@ async function hasVmaf() {
   return vmafAvailable;
 }
 
-/** VMAF (0–100) do trecho comprimido contra o original, reduzido do mesmo jeito se for o caso. */
+// Caminho dentro de um filtro do FFmpeg: barras normais e o ":" do drive escapado (C\:/...).
+const filterPath = (f) => f.replace(/\\/g, "/").replace(/^([A-Za-z]):/, "$1\\:").replace(/'/g, "");
+
+/** Valor no percentil p (0–1) de uma lista já ordenada. */
+const percentile = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+
+/**
+ * VMAF do trecho comprimido contra o original (reduzido do mesmo jeito, se for o caso).
+ * Devolve { score: média, low: nota dos 5% piores quadros }.
+ */
 async function measureVmaf(encoded, video, sample, height) {
   const scale = height ? `scale=-2:${height}:flags=bicubic,` : "";
+  const log = `${encoded}.vmaf.json`;
   const r = await ffmpeg.run("ffmpeg", [
     "-hide_banner", "-nostats",
     "-i", encoded,
     "-ss", sample.start.toFixed(3), "-t", sample.len.toFixed(3), "-i", video.path,
-    "-lavfi", `[0:v]setpts=PTS-STARTPTS,format=yuv420p[d];[1:v]${scale}setpts=PTS-STARTPTS,format=yuv420p[r];[d][r]libvmaf=n_threads=4:n_subsample=2`,
+    "-lavfi", `[0:v]setpts=PTS-STARTPTS,format=yuv420p[d];[1:v]${scale}setpts=PTS-STARTPTS,format=yuv420p[r];[d][r]libvmaf=n_threads=4:n_subsample=2:log_fmt=json:log_path='${filterPath(log)}'`,
     "-f", "null", "-",
   ]);
   const m = r.stderr.match(/VMAF score:\s*([\d.]+)/);
-  return m ? parseFloat(m[1]) : null;
+  if (!m) return null;
+  const score = parseFloat(m[1]);
+  let low = score;
+  try {
+    const frames = JSON.parse(fs.readFileSync(log, "utf8")).frames
+      .map((f) => f.metrics?.vmaf)
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    if (frames.length) low = percentile(frames, 0.05);
+  } catch {
+    // Sem o registro por quadro, fica só a média.
+  } finally {
+    fs.rmSync(log, { force: true });
+  }
+  return { score, low };
+}
+
+/**
+ * Prepara o trecho de teste. Em vídeos longos, junta vários trechos curtos espalhados num arquivo sem
+ * perdas (x264 sem compressão), e os testes passam a usar esse arquivo como se fosse o vídeo.
+ * Devolve { video, sample, text } — `video` é o original ou o arquivo de trechos.
+ */
+async function buildSample(video, tmp) {
+  const single = async () => {
+    const wanted = Math.min(video.duration, SAMPLE_SECONDS);
+    const start = await benchmark.keyframeNear(video, Math.max(0, (video.duration - wanted) / 2), wanted);
+    const len = Math.min(wanted, video.duration - start);
+    return { video, sample: { start, len }, text: `${Math.round(len)} s do meio do vídeo` };
+  };
+  if (!(video.duration >= MULTI_MIN_DURATION)) return single();
+
+  const ref = path.join(tmp, "trechos.mkv");
+  const fps = video.fps > 0 && video.fps <= 120 ? video.fps : 30;
+  const args = ["-y", "-hide_banner", "-loglevel", "error"];
+  SPOTS.forEach((p) => args.push("-ss", (video.duration * p).toFixed(3), "-t", String(SPOT_SECONDS), "-i", video.path));
+  // Taxa de quadros fixa: gravações do Teams/OBS costumam ter taxa variável, e o VMAF compara quadro a quadro.
+  const chains = SPOTS.map((_, i) => `[${i}:v:0]fps=${fps.toFixed(3)},setpts=PTS-STARTPTS,format=yuv420p[v${i}]`).join(";");
+  const inputs = SPOTS.map((_, i) => `[v${i}]`).join("");
+  args.push(
+    "-filter_complex", `${chains};${inputs}concat=n=${SPOTS.length}:v=1:a=0[out]`,
+    "-map", "[out]", "-c:v", "libx264", "-qp", "0", "-preset", "ultrafast", ref
+  );
+  const r = await ffmpeg.run("ffmpeg", args);
+  if (r.code !== 0 || !fs.existsSync(ref)) return single();
+  const d = await ffmpeg.run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ref]);
+  const len = parseFloat(d.stdout);
+  if (!(len > 1)) return single();
+  return {
+    video: { ...video, path: ref, hwDecode: false, duration: len, fps },
+    sample: { start: 0, len },
+    text: `${SPOTS.length} trechos de ${SPOT_SECONDS} s espalhados pelo vídeo`,
+  };
 }
 
 const fmtGB = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : `${(b / 1048576).toFixed(0)} MB`).replace(".", ",");
@@ -117,7 +188,10 @@ function qualityName(metric, score) {
   if (metric === "VMAF") return score >= 95 ? "Excelente" : score >= 90 ? "Muito boa" : score >= 80 ? "Boa" : score >= 70 ? "Razoável" : "Perda visível";
   return score >= 0.99 ? "Excelente" : score >= 0.98 ? "Muito boa" : score >= 0.95 ? "Boa" : "Perda visível";
 }
-const scoreText = (metric, score) => (metric === "VMAF" ? `VMAF ${score.toFixed(1)}` : `SSIM ${score.toFixed(4)}`).replace(".", ",");
+const scoreText = (metric, score, low, showLow) => {
+  const base = (metric === "VMAF" ? `VMAF ${score.toFixed(1)}` : `SSIM ${score.toFixed(4)}`).replace(".", ",");
+  return showLow && metric === "VMAF" && Number.isFinite(low) ? `${base} · piores momentos ${low.toFixed(1).replace(".", ",")}` : base;
+};
 
 const compatNote = (codec) =>
   codec === "av1"
@@ -125,7 +199,7 @@ const compatNote = (codec) =>
     : "H.265 toca na maioria dos celulares, TVs e computadores dos últimos anos.";
 
 /**
- * Planeja a compressão. opts: { level: "max"|"balanced"|"target", targetMB, maxHeight }.
+ * Planeja a compressão. opts: { level: "max"|"balanced"|"screen"|"target", targetMB, maxHeight }.
  */
 async function plan(hw, video, opts, onProgress = () => {}) {
   const level = LEVELS[opts.level] ? opts.level : "max";
@@ -146,14 +220,18 @@ async function plan(hw, video, opts, onProgress = () => {}) {
     }
   }
 
-  paths.ensureSpace(paths.workDir(), 300 * 1048576, "o teste de compressão");
+  // Os trechos sem perdas ocupam ~1/4 do vídeo cru (1080p: ~300 MB; 4K: ~1 GB).
+  const rawBytes = (video.width || 1920) * (video.height || 1080) * 1.5 * (video.fps || 30) * SPOTS.length * SPOT_SECONDS;
+  paths.ensureSpace(paths.workDir(), 300 * 1048576 + rawBytes / 4, "o teste de compressão");
   const mem = await system.memory();
   encoders.setLowMemory(mem.low);
   const tmp = paths.makeTemp("compressao");
   try {
-    const wanted = Math.min(video.duration, SAMPLE_SECONDS);
-    const start = await benchmark.keyframeNear(video, Math.max(0, (video.duration - wanted) / 2), wanted);
-    const sample = { start, len: Math.min(wanted, video.duration - start) };
+    onProgress({ step: 0, total: 1, label: "Separando trechos do vídeo para o teste" });
+    const sv = await buildSample(video, tmp);
+    const sample = sv.sample;
+    // Passa no nível: média acima do mínimo e, se o nível exigir, também nos piores momentos.
+    const passes = (r, floor) => r.score >= floor && (metric !== "VMAF" || !conf.vmafLow || r.low >= conf.vmafLow);
     const stepsPer = level === "target" ? 1 : SEARCH_STEPS + (metric === "SSIM" ? 1 : 0);
     const totalSteps = candidates.length * stepsPer;
     let step = 0;
@@ -163,15 +241,18 @@ async function plan(hw, video, opts, onProgress = () => {}) {
     const test = async (e, choice, label) => {
       onProgress({ step: Math.min(++step, totalSteps), total: totalSteps, label });
       const out = path.join(tmp, `${e.name}-${choice.q ?? Math.round(choice.kbps)}.mp4`);
-      const run = await benchmark.encodeSample(video, sample, e, null, out, videoArgs({ encoder: e.name, ...choice }, height));
+      const run = await benchmark.encodeSample(sv.video, sample, e, null, out, videoArgs({ encoder: e.name, ...choice }, height));
       const fps = benchmark.steadyFps(run);
-      const score = metric === "VMAF"
-        ? await measureVmaf(out, video, sample, height)
-        : (await benchmark.measureSsim(out, video, sample, height))?.ssim;
+      let q;
+      if (metric === "VMAF") q = await measureVmaf(out, sv.video, sample, height);
+      else {
+        const s = (await benchmark.measureSsim(out, sv.video, sample, height))?.ssim;
+        q = s == null ? null : { score: s, low: s };
+      }
       const bytes = fs.statSync(out).size;
       fs.rmSync(out, { force: true });
-      if (score == null) throw new Error(`não consegui medir a qualidade (${metric})`);
-      return { ...choice, score, bytes, fps, overhead: benchmark.fixedCost(run, fps) };
+      if (q == null) throw new Error(`não consegui medir a qualidade (${metric})`);
+      return { ...choice, score: q.score, low: q.low, bytes, fps, overhead: benchmark.fixedCost(run, fps) };
     };
 
     const options = [];
@@ -197,7 +278,7 @@ async function plan(hw, video, opts, onProgress = () => {}) {
           for (let i = 0; i < SEARCH_STEPS && lo <= hi; i++) {
             const q = Math.round((lo + hi) / 2);
             const r = await test(e, { q }, `${name}: testando ${prof.unit} ${q} (passo ${i + 1} de ${SEARCH_STEPS})`);
-            if (r.score >= floor) {
+            if (passes(r, floor)) {
               best = r;
               lo = q + 1;
             } else {
@@ -208,7 +289,7 @@ async function plan(hw, video, opts, onProgress = () => {}) {
             // Nem a compressão mais leve testada passou: usa o valor mais seguro e avisa.
             best = await test(e, { q: prof.lo }, `${name}: testando ${prof.unit} ${prof.lo}`);
           }
-          best.belowFloor = best.score < floor;
+          best.belowFloor = !passes(best, floor);
           result = best;
         }
         options.push({
@@ -222,7 +303,8 @@ async function plan(hw, video, opts, onProgress = () => {}) {
           kbps: result.kbps ?? null,
           metric,
           score: result.score,
-          scoreText: scoreText(metric, result.score),
+          low: result.low,
+          scoreText: scoreText(metric, result.score, result.low, !!conf.vmafLow),
           qualityLabel: qualityName(metric, result.score),
           belowFloor: !!result.belowFloor,
           fps: result.fps,
@@ -242,6 +324,7 @@ async function plan(hw, video, opts, onProgress = () => {}) {
     rec.recommended = true;
     describe(options, rec, video, conf, level, metric);
     if (height) notes.push(`A resolução será reduzida de ${video.width}×${video.height} para ${height}p. A nota de qualidade compara com o original já reduzido.`);
+    if (height && level === "screen") notes.push("Reduzir a resolução deixa texto pequeno (código, tabelas) mais difícil de ler, mesmo com a nota boa. Para reuniões, prefira manter a original.");
     if (mem.low) notes.push("Pouca memória virtual: os codificadores de CPU estão em modo econômico (mais lentos).");
     if (rec.estBytes >= video.sizeBytes * 0.9) {
       notes.push("Este vídeo já está bem comprimido: o ganho de tamanho é pequeno sem perder qualidade.");
@@ -253,7 +336,11 @@ async function plan(hw, video, opts, onProgress = () => {}) {
       level,
       levelLabel: conf.label,
       metric,
-      floorText: level === "target" ? `tamanho alvo de ${opts.targetMB} MB` : metric === "VMAF" ? `qualidade mínima VMAF ${conf.vmaf}` : `até ${conf.ssimMargin.toString().replace(".", ",")} abaixo da melhor nota de SSIM`,
+      floorText: level === "target" ? `tamanho alvo de ${opts.targetMB} MB`
+        : metric !== "VMAF" ? `até ${conf.ssimMargin.toString().replace(".", ",")} abaixo da melhor nota de SSIM`
+        : conf.vmafLow ? `VMAF de pelo menos ${conf.vmaf} na média e ${conf.vmafLow} nos piores momentos`
+        : `qualidade mínima VMAF ${conf.vmaf}`,
+      sampleText: sv.text,
       audioKbps: video.audioCodec ? conf.audioKbps : 0,
       height,
       targetMB: level === "target" ? Number(opts.targetMB) : null,
@@ -304,7 +391,7 @@ function describe(options, rec, video, conf, level, metric) {
     o.reasons.push(`Qualidade ${o.qualityLabel.toLowerCase()} (${o.scoreText}). Tempo estimado: ~${dur(o.estSeconds)}.`);
     if (o.belowFloor) {
       o.reasons.push(metric === "VMAF"
-        ? `Não chegou ao VMAF ${conf.vmaf} nem com a compressão mais leve testada.`
+        ? `Não chegou ao VMAF ${conf.vmaf}${conf.vmafLow ? ` (${conf.vmafLow} nos piores momentos)` : ""} nem com a compressão mais leve testada.`
         : "Não chegou ao limite de qualidade nem com a compressão mais leve testada.");
     }
     if (o === rec) {

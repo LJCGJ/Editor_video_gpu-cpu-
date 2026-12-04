@@ -106,6 +106,9 @@
         <button class="goal level" data-level="balanced" role="radio" aria-checked="false">
           <span class="goal-icon">⚖️</span><strong>Equilibrado</strong><span>Bem menor, com qualidade muito boa</span>
         </button>
+        <button class="goal level" data-level="screen" role="radio" aria-checked="false">
+          <span class="goal-icon">🖥️</span><strong>Reunião / tela</strong><span>Mantém legível o texto pequeno (código, tabelas, slides)</span>
+        </button>
         <button class="goal level" data-level="target" role="radio" aria-checked="false">
           <span class="goal-icon">🎯</span><strong>Tamanho alvo</strong><span>Caber num limite (anexo, pendrive…)</span>
         </button>
@@ -128,7 +131,8 @@
         </label>
         <button id="analyze-compress" class="primary">Encontrar a melhor compressão</button>
       </div>
-      <p class="muted small">O app testa AV1 e H.265 (na CPU e na GPU) num trecho de 5 segundos do seu vídeo, comprimindo cada vez mais até o limite de qualidade, e recomenda o menor arquivo. A análise leva de 1 a 4 minutos.</p>
+      <p class="notes" id="screen-hint" hidden>💡 Parece uma gravação de reunião ou de tela, então o nível <strong>Reunião / tela</strong> foi selecionado: ele garante que texto pequeno continue legível, inclusive nas trocas de tela.</p>
+      <p class="muted small">O app testa AV1 e H.265 (na CPU e na GPU) em trechos espalhados pelo seu vídeo, comprimindo cada vez mais até o limite de qualidade, e recomenda o menor arquivo. A análise leva de 1 a 5 minutos.</p>
     </section>
 
     <!-- 4. Resultado -->

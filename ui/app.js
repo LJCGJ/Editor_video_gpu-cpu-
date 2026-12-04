@@ -408,6 +408,19 @@ function selectLevel(level) {
   resetBench();
 }
 
+// Nome típico de gravação de reunião, aula ou tela (Teams, Zoom, Meet, OBS…).
+const SCREEN_NAME = /teams|zoom|google meet|reuni[aã]o|grava[cç][aã]o|screen|tela|obs[\s_-]|webinar|aula|treinamento|daily/i;
+
+/**
+ * Se o vídeo parece uma gravação de reunião ou de tela, sugere o nível "Reunião / tela", que protege
+ * texto pequeno. A pessoa continua podendo escolher outro.
+ */
+function suggestLevel() {
+  const screen = SCREEN_NAME.test(state.video?.fileName || "");
+  $("screen-hint").hidden = !screen;
+  if (screen && state.compressLevel === "max") selectLevel("screen");
+}
+
 /** Só oferece resoluções menores que a do vídeo (nunca aumentar). */
 function updateHeightOptions() {
   const h = state.video?.height || 0;
@@ -469,7 +482,7 @@ function renderCompressPlan() {
     <div class="summary">${esc(p.summary)}</div>
     <div class="options">${cards.join("")}</div>
     ${notes}
-    <p class="muted small">Nível "${esc(p.levelLabel)}" (${esc(p.floorText)}). Teste feito com ${dec(p.sampleSeconds, 0)} s do meio do vídeo; o tamanho final pode variar um pouco conforme o resto do vídeo. Você pode escolher outra opção clicando nela.</p>`;
+    <p class="muted small">Nível "${esc(p.levelLabel)}" (${esc(p.floorText)}). Teste feito com ${esc(p.sampleText || `${dec(p.sampleSeconds, 0)} s do meio do vídeo`)}; o tamanho final pode variar um pouco conforme o resto do vídeo. Você pode escolher outra opção clicando nela.</p>`;
 }
 
 // ---------- 2. vídeo ----------
@@ -571,6 +584,7 @@ async function loadVideo(path) {
   try {
     state.video = await api.analyzeVideo(path);
     updateHeightOptions();
+    suggestLevel();
     renderVideo();
     $("drop").classList.add("compact");
     refreshGoalCard();

@@ -20,7 +20,7 @@ Requisito extra: [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 npm run installer
 ```
 
-O instalador sai em `dist/SmartRender-Setup-0.5.0.exe`. Ele instala só para o usuário atual (sem pedir senha de
+O instalador sai em `dist/SmartRender-Setup-0.6.0.exe`. Ele instala só para o usuário atual (sem pedir senha de
 administrador), cria atalhos e desinstalador, e avisa no final se o FFmpeg não estiver instalado.
 O FFmpeg não vai embutido: ocuparia mais de 400 MB e exigiria cumprir a licença GPL ao distribuir.
 
@@ -67,15 +67,26 @@ são apagadas na próxima abertura do app.
 Na aba **🗜️ Comprimir**, o app procura **o menor arquivo que ainda mantém uma qualidade mínima garantida**:
 
 1. Escolhe os codificadores mais eficientes da máquina: AV1 na CPU (SVT-AV1, ou x265 se não houver) e AV1/H.265 na GPU.
-2. Para cada um, faz uma **busca binária** num trecho de 5 s: comprime cada vez mais até a nota de qualidade
-   chegar no limite do nível escolhido.
+2. Para cada um, faz uma **busca binária** no trecho de teste: comprime cada vez mais até a nota de qualidade
+   chegar no limite do nível escolhido. Em vídeos de 1 minuto ou mais, o trecho de teste são **4 trechos de 3 s
+   espalhados pelo vídeo** (a 15%, 38%, 62% e 85%); em vídeos curtos, 5 s do meio.
 3. Recomenda o menor arquivo, a menos que outro seja 3× mais rápido e no máximo 15% maior.
 
 | Nível | Qualidade mínima | Áudio |
 |---|---|---|
 | Máxima compressão | VMAF 88 ("boa") | AAC 96 kb/s |
 | Equilibrado | VMAF 94 ("muito boa") | AAC 128 kb/s |
+| Reunião / tela | VMAF 93 na média **e 88 nos 5% piores quadros** | AAC 96 kb/s |
 | Tamanho alvo (MB) | a melhor possível no tamanho pedido | AAC 96 kb/s |
+
+**Reunião / tela** é para gravações do Teams, Zoom, Meet, OBS e aulas, em que o importante é o texto pequeno
+(código, tabelas, slides). O app sugere esse nível sozinho quando o nome do arquivo parece de reunião ou gravação
+de tela. Ele existe porque a média do VMAF esconde os piores momentos (troca de tela, rolagem). Numa gravação
+real do Teams de 31 min (2,2 GB), a "Máxima compressão" testada só no meio do vídeo deu 35 MB, mas com o texto
+de uma tabela ilegível em outras partes. Medindo trecho a trecho, a tabela fica ilegível abaixo de ~VMAF 86 e
+legível acima de 90. No mesmo vídeo, o nível "Reunião / tela" analisou em 64 s, escolheu AV1 na CPU e gerou
+**44,8 MB** (estimativa: 59,7 MB), com VMAF entre 94,1 e 94,7 e de 92,5 a 93,5 nos piores momentos, com o texto
+legível em todos os trechos conferidos.
 
 A nota é o **VMAF** (métrica da Netflix que imita a percepção humana). O SSIM, usado na conversão, reprova vídeos
 de câmera com grão que estão ótimos; ele só é usado se o FFmpeg não tiver o `libvmaf`, e então com um limite
@@ -90,7 +101,7 @@ acima do mínimo prometido.
 npm test
 ```
 
-São 16 testes (`test/`): regras de recomendação, pastas, modo portátil e, com FFmpeg de verdade e vídeos gerados na
+São 17 testes (`test/`): regras de recomendação, pastas, modo portátil e, com FFmpeg de verdade e vídeos gerados na
 hora, detecção de hardware, benchmark, conversão, cancelamento, junção e compressão. Não dependem de GPU: passam
 numa máquina só com CPU e numa com GPU. O GitHub Actions roda os testes no Windows e no Linux a cada envio.
 

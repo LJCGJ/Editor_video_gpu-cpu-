@@ -10,7 +10,9 @@ em cada computador ele detecta o que existe (NVIDIA, AMD, Intel ou só a CPU) e 
 - 🔗 **Juntar vídeos**: emenda vários vídeos em um só. Se tiverem o mesmo formato, é instantâneo e sem perda;
   se não, padroniza resolução e taxa de quadros e escolhe GPU ou CPU para recodificar.
 - 🗜️ **Comprimir**: encontra o **menor arquivo que mantém uma qualidade mínima garantida** (medida com VMAF),
-  testando AV1 e H.265 na CPU e na GPU. Também aceita um tamanho alvo (ex.: "quero 500 MB") e reduzir a resolução.
+  testando AV1 e H.265 na CPU e na GPU em trechos espalhados pelo vídeo. Tem um nível **Reunião / tela** para
+  gravações do Teams, Zoom e aulas, que mantém legível o texto pequeno (código, tabelas, slides). Também aceita um
+  tamanho alvo (ex.: "quero 500 MB") e reduzir a resolução.
 - 📁 **Onde processar e salvar**: escolha em qual disco ficam os arquivos temporários e os vídeos prontos.
   Se o C: estiver cheio, o app sugere outro disco com um clique e confere o espaço antes de começar.
 - 💾 **Funciona sem usar o C:**: instale em outro disco e ligue o **modo portátil** para que preferências,
@@ -19,7 +21,7 @@ em cada computador ele detecta o que existe (NVIDIA, AMD, Intel ou só a CPU) e 
 
 ## ⬇️ Download
 
-Baixe o instalador **`SmartRender-Setup-0.5.0.exe`** na página de
+Baixe o instalador **`SmartRender-Setup-0.6.0.exe`** na página de
 [**Releases**](https://github.com/LJCGJ/Editor_video_gpu-cpu-/releases/latest).
 
 - Instala só para o seu usuário, sem pedir senha de administrador.
@@ -64,6 +66,13 @@ Sendo honesto sobre o que foi verificado de verdade e o que só está implementa
 | **NVIDIA** GeForce/RTX, NVENC | Windows | ⚠️ Implementado, não testado | O app detecta e mede, mas ainda não rodou numa placa NVIDIA |
 | **AMD** Radeon, AMF | Windows | ⚠️ Implementado, não testado | Idem |
 | GPU no Linux (VAAPI, NVENC) | Linux | ❌ Ainda não | No Linux o app usa só a CPU; aceleração por GPU no Linux está nos planos |
+
+**Casos reais de compressão** (Intel Iris Xe, Windows 11):
+
+| Vídeo | Original | Nível | Resultado | Qualidade |
+|---|---|---|---|---|
+| Reunião do Teams com tela compartilhada, 31 min, 1376×728 | 2,2 GB | Máxima compressão (v0.5, H.265 na GPU) | 35 MB | ⚠️ Rostos bons, mas texto pequeno (tabela, terminal) ilegível em trechos. Foi o que motivou o nível "Reunião / tela" |
+| O mesmo vídeo | 2,2 GB | Reunião / tela (v0.6, AV1 na CPU) | 44,8 MB em ~14 min | ✅ VMAF ~94,5 e ≥ 92,5 nos piores momentos; texto legível em todos os trechos conferidos |
 
 ### 🙋 Quer ajudar a testar no seu computador?
 

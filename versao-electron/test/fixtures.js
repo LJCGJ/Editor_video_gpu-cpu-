@@ -26,6 +26,8 @@ function clip(name) {
     igual: [...["-f", "lavfi", "-i", "smptehdbars=size=640x360:rate=30"], ...tone(660), "-t", "4", ...h264, ...aac],
     // Outra resolução e taxa de quadros, sem áudio
     diferente: [...["-f", "lavfi", "-i", "mandelbrot=size=480x270:rate=25"], "-t", "3", ...h264],
+    // 70 s, pequeno: longo o bastante para o teste de compressão usar vários trechos espalhados
+    longo: [...["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=15"], ...tone(330), "-t", "70", ...h264, ...aac],
     // 10-bit 4:2:2 (formato que muitas GPUs não decodificam)
     dezbits: [...["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30"], "-t", "3", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv422p10le"],
   };

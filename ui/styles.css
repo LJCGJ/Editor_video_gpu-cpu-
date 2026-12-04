@@ -289,3 +289,6 @@ button.ghost.danger { color: var(--danger); margin-left: auto; }
   .metrics { grid-template-columns: repeat(2, 1fr); }
   select { min-width: 0; width: 100%; }
 }
+
+/* Compressão: 4 níveis lado a lado quando cabem, senão 2×2. */
+#compress-card .goals { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
